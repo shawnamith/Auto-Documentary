@@ -1,0 +1,4 @@
+-r requirements.txt
+numpy==2.3.5
+moderngl==5.13.0
+pyrr==0.10.3
