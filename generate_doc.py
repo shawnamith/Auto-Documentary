@@ -40,6 +40,22 @@ def probe(path):
     )["streams"]
 
 
+class ModelUnavailable(RuntimeError):
+    pass
+
+
+def gemini(**kwargs):
+    base = "https://generativelanguage.googleapis.com/v1beta/models/"
+    for model in ("gemini-2.5-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"):
+        print("Requesting script from", model)
+        try:
+            return api(f"{base}{model}:generateContent", **kwargs)
+        except ModelUnavailable:
+            print(f"{model} returned HTTP 404.")
+    raise RuntimeError("All Gemini endpoints returned HTTP 404. Check available models "
+                       "for the API key's project in Google AI Studio.")
+
+
 def api(url, **kwargs):
     for attempt in range(4):
         try:
@@ -48,6 +64,8 @@ def api(url, **kwargs):
             )
             if r.ok:
                 return r.json()
+            if r.status_code == 404 and urlparse(url).hostname == "generativelanguage.googleapis.com":
+                raise ModelUnavailable("Gemini endpoint returned HTTP 404")
             if r.status_code not in (429, 500, 502, 503, 504):
                 # Never include the Pixabay query string in errors.
                 raise RuntimeError(f"{urlparse(url).hostname} HTTP {r.status_code}")
@@ -96,9 +114,8 @@ the subject: {json.dumps(topic)}
 Use country codes only from this list (nearest mainland for small islands):
 {" ".join(available)}
 {feedback}"""
-    data = api(
-        "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
-        headers={"x-goog-api-key": os.environ["GEMINI_API_KEY"]},
+    data = gemini(
+        headers={"x-goog-api-key": os.environ["GEMINI_API_KEY"].strip()},
         json={
             "contents": [{"parts": [{"text": prompt}]}],
             "generationConfig": {
