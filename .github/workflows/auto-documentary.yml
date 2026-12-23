@@ -9,7 +9,7 @@ on:
         type: string
       chapters:
         description: Number of chapters
-        type: number
+        type: string
         default: 5
       voice:
         description: Narrator voice
