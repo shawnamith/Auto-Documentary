@@ -1,0 +1,65 @@
+name: Auto documentary
+
+on:
+  workflow_dispatch:
+    inputs:
+      topic:
+        description: Historical topic
+        required: true
+        type: string
+      chapters:
+        description: Number of chapters
+        type: number
+        default: 5
+      voice:
+        description: Narrator voice
+        type: string
+        default: en-US-AndrewNeural
+
+permissions:
+  contents: read
+
+jobs:
+  documentary:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-dejavu-core
+          python -m pip install -r requirements.txt
+
+      - name: Generate documentary
+        env:
+          TOPIC: ${{ inputs.topic }}
+          CHAPTERS: ${{ inputs.chapters }}
+          VOICE: ${{ inputs.voice }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+        run: |
+          python -u generate_doc.py \
+            --topic="$TOPIC" \
+            --chapters="$CHAPTERS" \
+            --voice="$VOICE"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: documentary
+          path: |
+            output/documentary.mp4
+            output/*.srt
+            output/*.json
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
