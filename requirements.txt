@@ -1,0 +1,4 @@
+edge-tts==7.4.2
+Pillow>=11.3,<14
+requests>=2.32.5,<3
+countryinfo==0.1.2
