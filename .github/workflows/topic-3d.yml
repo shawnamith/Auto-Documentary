@@ -24,7 +24,8 @@ jobs:
       - name: Install tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y blender ffmpeg
+          sudo apt-get install -y blender ffmpeg libegl1 libegl-mesa0 libgl1 libglx-mesa0 libgles2 libopengl0 libgbm1 libx11-6
+          ldconfig -p | grep -F 'libEGL.so.1'
           python -m pip install requests
       - name: Plan topic-specific 3D scenes
         env:
@@ -33,7 +34,9 @@ jobs:
           SHOTS: ${{ inputs.shots }}
         run: python scene_planner.py --topic "$TOPIC" --shots "$SHOTS"
       - name: Render Blender animation
-        run: blender -b -t 2 --python render_3d.py -- output/scene_plan.json output/scene3d.mp4
+        run: |
+          # setup-python sets LD_LIBRARY_PATH to Python's lib folder; avoid hiding system GL libraries.
+          env -u LD_LIBRARY_PATH blender -b -t 2 --python render_3d.py -- output/scene_plan.json output/scene3d.mp4
       - name: Verify nonempty playable output
         run: |
           test -s output/scene3d.mp4
