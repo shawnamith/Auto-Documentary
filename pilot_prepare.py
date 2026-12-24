@@ -24,7 +24,7 @@ def main():
     concat = []
     elapsed = 0
     for i, shot in enumerate(shots):
-        text = re.sub(r"\\s+", " ", shot.get("description", "").strip())
+        text = re.sub(r"\s+", " ", shot.get("description", "").strip())
         if not text:
             text = f"At {shot['location_name']}, the story unfolds."
         # Keep captions and spoken words identical.
@@ -41,12 +41,12 @@ def main():
         def stamp(seconds):
             ms = int(round(seconds * 1000))
             return f"{ms//3600000:02d}:{ms//60000%60:02d}:{ms//1000%60:02d},{ms%1000:03d}"
-        srt.append(f"{i+1}\\n{stamp(elapsed)} --> {stamp(elapsed+10)}\\n{text}\\n")
+        srt.append(f"{i+1}\n{stamp(elapsed)} --> {stamp(elapsed+10)}\n{text}\n")
         elapsed += 10
-    (out / "voice_concat.txt").write_text("\\n".join(concat)+"\\n")
+    (out / "voice_concat.txt").write_text("\n".join(concat)+"\n")
     run("ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "concat", "-safe", "0",
         "-i", str(out / "voice_concat.txt"), "-c:a", "aac", str(out / "narration.m4a"))
-    (out / "captions.srt").write_text("\\n".join(srt), encoding="utf-8")
+    (out / "captions.srt").write_text("\n".join(srt), encoding="utf-8")
     Path(args.plan).write_text(json.dumps(plan, indent=2), encoding="utf-8")
     print("Prepared six ten-second shots, offline narration, and SRT")
 
