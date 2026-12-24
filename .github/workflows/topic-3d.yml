@@ -1,0 +1,48 @@
+name: Topic-driven 3D animatic
+on:
+  workflow_dispatch:
+    inputs:
+      topic:
+        description: Story topic
+        required: true
+        type: string
+      shots:
+        description: Number of different 3D shots (3-15)
+        default: '6'
+        type: string
+permissions:
+  contents: read
+jobs:
+  animatic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y blender ffmpeg
+          python -m pip install requests
+      - name: Plan topic-specific 3D scenes
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          TOPIC: ${{ inputs.topic }}
+          SHOTS: ${{ inputs.shots }}
+        run: python scene_planner.py --topic "$TOPIC" --shots "$SHOTS"
+      - name: Render Blender animation
+        run: blender -b -t 2 --python render_3d.py -- output/scene_plan.json output/scene3d.mp4
+      - name: Verify nonempty playable output
+        run: |
+          test -s output/scene3d.mp4
+          ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,width,height,nb_frames -of json output/scene3d.mp4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: topic-3d-animatic
+          path: |
+            output/scene3d.mp4
+            output/scene_plan.json
+          if-no-files-found: error
+          retention-days: 3
