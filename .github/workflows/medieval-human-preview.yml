@@ -1,0 +1,45 @@
+name: Medieval Human 3D Motion Preview
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  human-motion:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Blender and rendering dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y blender ffmpeg python3-numpy libegl1 libegl-mesa0 libgl1 libglx-mesa0 libgles2 libopengl0 libgbm1
+      - name: Fetch attributed skinned humanoid
+        run: |
+          mkdir -p assets output
+          curl --fail --location --retry 3 --max-time 90 -o assets/CesiumMan.glb https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/CesiumMan/glTF-Binary/CesiumMan.glb
+          test "$(stat -c%s assets/CesiumMan.glb)" -gt 10000
+      - name: Render 8-second humanoid motion test
+        run: |
+          env -u LD_LIBRARY_PATH blender -b -t 2 --python-exit-code 1 --python medieval_human_preview.py -- --asset assets/CesiumMan.glb --out output/medieval_motion.mp4 --frames 120 --fps 15
+      - name: Validate output and extract preview
+        run: |
+          test -s output/medieval_motion.mp4
+          python3 - <<'PY'
+          import json,subprocess
+          d=json.loads(subprocess.check_output(['ffprobe','-v','error','-show_entries','stream=codec_type,nb_frames,width,height:format=duration','-of','json','output/medieval_motion.mp4']))
+          v=next(s for s in d['streams'] if s['codec_type']=='video')
+          assert (v['width'],v['height'])==(360,640),v
+          assert 7.5<=float(d['format']['duration'])<=8.5,d
+          assert int(v.get('nb_frames',0))>=118,v
+          PY
+          ffmpeg -hide_banner -loglevel error -y -ss 4 -i output/medieval_motion.mp4 -frames:v 1 output/medieval_preview.png
+      - name: Upload approval artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: medieval-human-8s-approval
+          path: |
+            output/medieval_motion.mp4
+            output/medieval_preview.png
+            MEDIEVAL_HUMAN_PREVIEW.md
+          if-no-files-found: error
+          retention-days: 7
