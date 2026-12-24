@@ -167,7 +167,10 @@ for index,shot in enumerate(shots):
 scene=bpy.context.scene
 scene.frame_start=1
 scene.frame_end=frame-1
-scene.render.engine="BLENDER_EEVEE_NEXT"
+engine_ids = {item.identifier for item in scene.render.bl_rna.properties["engine"].enum_items}
+scene.render.engine = ("BLENDER_EEVEE_NEXT" if "BLENDER_EEVEE_NEXT" in engine_ids
+                       else "BLENDER_EEVEE" if "BLENDER_EEVEE" in engine_ids
+                       else "BLENDER_WORKBENCH")
 scene.render.resolution_x=1280
 scene.render.resolution_y=720
 scene.render.resolution_percentage=100
