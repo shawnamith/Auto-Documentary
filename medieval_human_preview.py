@@ -10,7 +10,7 @@ def cube(name,loc,scale,material):
  bpy.ops.mesh.primitive_cube_add(size=1,location=loc); o=bpy.context.object;o.name=name;o.dimensions=scale;bpy.ops.object.transform_apply(location=False,rotation=False,scale=True);o.data.materials.append(material);return o
 def aim(o,target): o.rotation_euler=(Vector(target)-o.location).to_track_quat('-Z','Y').to_euler()
 def main():
- p=argparse.ArgumentParser();p.add_argument('--asset',required=True);p.add_argument('--out',default='output/medieval_motion.mp4');p.add_argument('--frames',type=int,default=120);p.add_argument('--fps',type=int,default=15);a=p.parse_args()
+ p=argparse.ArgumentParser();p.add_argument('--house',required=True);p.add_argument('--asset',required=True);p.add_argument('--out',default='output/medieval_motion.mp4');p.add_argument('--frames',type=int,default=120);p.add_argument('--fps',type=int,default=15);a=p.parse_args()
  if not Path(a.asset).is_file():raise RuntimeError('Missing licensed humanoid asset; no primitive fallback')
  bpy.ops.object.select_all(action='SELECT');bpy.ops.object.delete(use_global=False)
  bpy.ops.import_scene.gltf(filepath=str(Path(a.asset).resolve()))
@@ -40,16 +40,24 @@ def main():
  road=mat('earth cobblestone',(.28,.25,.22));wood=mat('dark oak',(.22,.12,.07));plaster=mat('warm plaster',(.65,.54,.39));roof=mat('terracotta tiles',(.37,.13,.11));grass=mat('meadow',(.14,.27,.12));stone=mat('stone',(.38,.39,.36))
  cube('Village ground',(0,0,-.18),(40,40,.3),grass);cube('Cobblestone road',(0,0,-.01),(4,24,.05),road)
  # Village geometry: architecture may be procedural; human character may not.
- for side in [-1,1]:
-  for i in range(5):
-   y=-8+i*4.0;x=side*(4.1+(i%2)*.7)
-   cube('Timber framed cottage', (x,y,1.45),(3.0,2.8,2.9),plaster)
-   cube('Roof',(x,y,3.12),(3.6,3.4,.55),roof)
-   for dx in [-1.2,1.2]:
-    cube('Oak corner post',(x+dx,y,1.5),(.16,2.8,3),wood)
-   cube('Wooden lintel',(x,y-1.45,2.5),(3,.18,.16),wood)
-   cube('Wooden door',(x,y-1.47,.8),(.7,.1,1.6),wood)
-   cube('Stone chimney',(x+.9,y+.7,3.7),(.5,.5,1.7),stone)
+ house_path=Path(a.house)
+ if not house_path.is_file():raise RuntimeError('Approved textured house asset missing; refusing primitive house fallback')
+ before=set(bpy.context.scene.objects)
+ bpy.ops.import_scene.gltf(filepath=str(house_path.resolve()))
+ house_objects=[o for o in bpy.context.scene.objects if o not in before]
+ house_meshes=[o for o in house_objects if o.type=='MESH']
+ if len(house_meshes)<1:raise RuntimeError('House GLTF has no geometry')
+ house_points=[o.matrix_world @ Vector(c) for o in house_meshes for c in o.bound_box]
+ house_lo=Vector(tuple(min(v[i] for v in house_points) for i in range(3)))
+ house_hi=Vector(tuple(max(v[i] for v in house_points) for i in range(3)))
+ house_size=max(house_hi[i]-house_lo[i] for i in range(3))
+ if house_size<=0:raise RuntimeError('Invalid house geometry bounds')
+ house_root=bpy.data.objects.new('Vanuartw licensed medieval house',None);scene.collection.objects.link(house_root)
+ for o in house_objects:
+  if o.parent is None:o.parent=house_root
+ hs=4.1/house_size;house_root.scale=(hs,)*3
+ house_root.location=(4.0-hs*(house_hi.x+house_lo.x)/2,1.2-hs*(house_hi.y+house_lo.y)/2,-hs*house_lo.z)
+ # One detailed textured licensed house is intentional; no cube stand-ins.
  for i in range(24):
   x=(-1 if i%2 else 1)*(1.4+(i%3)*.25);y=-10+i*.85
   cube('Road paving',(x,y,.035),(.5,.6,.07),stone)
