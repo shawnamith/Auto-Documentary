@@ -1,0 +1,115 @@
+name: Free 3D Shorts Pilot
+on:
+  workflow_dispatch:
+    inputs:
+      topic:
+        description: Historical or what-if topic (preview only)
+        required: true
+        default: The Battle of Stirling Bridge
+        type: string
+      stage:
+        description: Preview first; final requires approved preview run ID
+        required: true
+        default: preview
+        type: choice
+        options:
+          - preview
+          - final
+      preview_run_id:
+        description: Successful preview workflow run ID (required for final)
+        required: false
+        type: string
+permissions:
+  contents: read
+  actions: read
+jobs:
+  pilot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install free rendering and speech tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y blender ffmpeg espeak-ng fonts-dejavu-core libegl1 libegl-mesa0 libgl1 libglx-mesa0 libgles2 libopengl0 libgbm1 libx11-6
+          python -m pip install requests
+      - name: Validate final approval reference
+        if: ${{ inputs.stage == 'final' }}
+        env:
+          PREVIEW_RUN_ID: ${{ inputs.preview_run_id }}
+        run: |
+          [[ "$PREVIEW_RUN_ID" =~ ^[0-9]+$ ]] || { echo "A numeric approved preview run ID is required"; exit 1; }
+      - name: Download approved preview plan
+        if: ${{ inputs.stage == 'final' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: free-3d-pilot-preview
+          run-id: ${{ inputs.preview_run_id }}
+          github-token: ${{ github.token }}
+          path: output
+      - name: Generate topic-specific six-shot plan
+        if: ${{ inputs.stage == 'preview' }}
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          TOPIC: ${{ inputs.topic }}
+        run: python scene_planner.py --topic "$TOPIC" --shots 6 --out output/pilot_plan.json
+      - name: Generate offline narration and aligned subtitles
+        if: ${{ inputs.stage == 'preview' }}
+        run: python pilot_prepare.py --plan output/pilot_plan.json
+      - name: Render six storyboard approval stills
+        if: ${{ inputs.stage == 'preview' }}
+        env:
+          PILOT_PREVIEW: '1'
+          PILOT_FPS: '15'
+          PILOT_WIDTH: '540'
+          PILOT_HEIGHT: '960'
+        run: env -u LD_LIBRARY_PATH blender -b -t 2 --python pilot_render.py -- output/pilot_plan.json output/stills
+      - name: Create storyboard contact sheet
+        if: ${{ inputs.stage == 'preview' }}
+        run: |
+          ffmpeg -hide_banner -loglevel error -y -pattern_type glob -i 'output/stills/shot_*.png' -filter_complex 'scale=270:480,tile=3x2' -frames:v 1 output/contact_sheet.png
+          test -s output/contact_sheet.png
+      - name: Upload preview for manual approval
+        if: ${{ inputs.stage == 'preview' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: free-3d-pilot-preview
+          path: |
+            output/pilot_plan.json
+            output/contact_sheet.png
+            output/stills/
+            output/narration.m4a
+            output/captions.srt
+          if-no-files-found: error
+          retention-days: 7
+      - name: Render approved 60-second animation
+        if: ${{ inputs.stage == 'final' }}
+        env:
+          PILOT_FPS: '15'
+          PILOT_WIDTH: '540'
+          PILOT_HEIGHT: '960'
+        run: env -u LD_LIBRARY_PATH blender -b -t 2 --python pilot_render.py -- output/pilot_plan.json output/pilot_silent.mp4
+      - name: Add narration, subtitles and vertical export
+        if: ${{ inputs.stage == 'final' }}
+        run: |
+          ffmpeg -hide_banner -loglevel error -y -i output/pilot_silent.mp4 -i output/narration.m4a -vf "subtitles=output/captions.srt:force_style='FontName=DejaVu Sans,FontSize=16,Outline=2,Alignment=2,MarginV=80',scale=720:1280:flags=lanczos" -map 0:v:0 -map 1:a:0 -c:v libx264 -preset veryfast -crf 21 -pix_fmt yuv420p -c:a aac -b:a 160k -t 60 -movflags +faststart output/pilot_final.mp4
+      - name: Validate video and narration
+        if: ${{ inputs.stage == 'final' }}
+        run: |
+          test -s output/pilot_final.mp4
+          ffprobe -v error -select_streams v:0 -show_entries stream=width,height,duration -of default=nw=1 output/pilot_final.mp4
+          ffprobe -v error -select_streams a:0 -show_entries stream=codec_name,duration -of default=nw=1 output/pilot_final.mp4 | grep -q codec_name
+      - name: Upload finished YouTube Short
+        if: ${{ inputs.stage == 'final' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: free-3d-pilot-final
+          path: |
+            output/pilot_final.mp4
+            output/pilot_plan.json
+            output/captions.srt
+          if-no-files-found: error
+          retention-days: 7
