@@ -4,6 +4,8 @@ import json
 import os
 from pathlib import Path
 import requests
+import random
+import time
 
 ENVIRONMENTS = ["village", "castle", "forest", "desert", "mountains", "coast", "city", "battlefield"]
 ACTIONS = ["walk", "run", "stand", "gather", "ride", "fight", "work", "point"]
@@ -69,15 +71,25 @@ Use no real person likenesses. Distinct, narrative-relevant scene progression.""
                            "Check the Gemini API project, key, and enabled models.")
     errors = []
     for model in candidates:
-        response = session.post(f"{base}/{model}:generateContent",
+      for attempt in range(3):
+        try:
+          response = session.post(f"{base}/{model}:generateContent",
             headers={"x-goog-api-key": api_key},
             json={"contents": [{"parts": [{"text": prompt}]}],
                   "generationConfig": {"responseMimeType": "application/json",
                                        "temperature": 0.7}},
-            timeout=120)
+            timeout=(15, 45))
+        except (requests.exceptions.Timeout, requests.exceptions.ConnectionError) as exc:
+          errors.append(f"{model} attempt {attempt + 1}: {type(exc).__name__}")
+          if attempt < 2:
+            time.sleep(min(12, 2 ** attempt * 2) + random.uniform(0, 1))
+          continue
         if response.status_code in (404, 400, 429, 503):
             errors.append(f"{model}: HTTP {response.status_code}: {response.text[:220]}")
-            continue
+            if response.status_code in (429, 503) and attempt < 2:
+                time.sleep(min(12, 2 ** attempt * 2) + random.uniform(0, 1))
+                continue
+            break
         if not response.ok:
             raise RuntimeError(f"Gemini request failed for {model} (HTTP "
                                f"{response.status_code}): {response.text[:600]}")
@@ -87,7 +99,7 @@ Use no real person likenesses. Distinct, narrative-relevant scene progression.""
             plan = validate(result)
         except (KeyError, IndexError, ValueError, TypeError) as exc:
             errors.append(f"{model}: invalid storyboard response: {exc}")
-            continue
+            break
         print(f"Storyboard generated using {model}")
         return plan
     raise RuntimeError("Gemini could not generate a valid storyboard. " + " | ".join(errors))
