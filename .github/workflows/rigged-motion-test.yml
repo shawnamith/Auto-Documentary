@@ -1,0 +1,48 @@
+name: Rigged Stylized 3D Motion Test
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  motion-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install free tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y blender ffmpeg libegl1 libegl-mesa0 libgl1 libglx-mesa0 libgles2 libopengl0 libgbm1 libx11-6
+      - name: Fetch licensed rigged animation model
+        run: |
+          mkdir -p assets output
+          curl --fail --location --retry 3 --max-time 90 -o assets/Fox.glb https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/Fox/glTF-Binary/Fox.glb
+          test "$(stat -c%s assets/Fox.glb)" -gt 1000
+      - name: Render real skeletal animation
+        run: |
+          env -u LD_LIBRARY_PATH blender -b -t 2 --python rigged_motion_test.py -- --asset assets/Fox.glb --out output/motion_test.mp4 --frames 72 --fps 12 --width 360 --height 640
+      - name: Verify playable six-second video
+        run: |
+          test -s output/motion_test.mp4
+          python3 - <<'PY'
+          import json,subprocess
+          data=json.loads(subprocess.check_output(['ffprobe','-v','error','-show_entries','stream=codec_type,nb_frames,width,height:format=duration','-of','json','output/motion_test.mp4']))
+          streams=data['streams']
+          video=next((s for s in streams if s['codec_type']=='video'),None)
+          assert video and video['width']==360 and video['height']==640,streams
+          assert 5.5<=float(data['format']['duration'])<=6.5,data
+          assert int(video.get('nb_frames',0))>=70,video
+          print('Validated six-second portrait skeletal animation')
+          PY
+          ffmpeg -hide_banner -loglevel error -y -ss 3 -i output/motion_test.mp4 -frames:v 1 output/motion_preview.png
+          test -s output/motion_preview.png
+      - name: Upload approval preview
+        uses: actions/upload-artifact@v4
+        with:
+          name: rigged-motion-test-preview
+          path: |
+            output/motion_test.mp4
+            output/motion_preview.png
+            RIGGED_MOTION_TEST.md
+          if-no-files-found: error
+          retention-days: 7
