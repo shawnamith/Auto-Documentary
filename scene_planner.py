@@ -40,15 +40,57 @@ Choose historically appropriate settings and cast. Change environment when story
 Avoid repeating identical combinations of environment, cast, action and camera.
 These are stylized procedural stand-ins, NOT historically accurate 3D reconstructions.
 Use no real person likenesses. Distinct, narrative-relevant scene progression."""
-    url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
-    r = requests.post(url, headers={"x-goog-api-key": api_key}, json={
-        "contents": [{"parts": [{"text": prompt}]}],
-        "generationConfig": {"responseMimeType": "application/json", "temperature": 0.7}
-    }, timeout=120)
-    r.raise_for_status()
-    parts = r.json()["candidates"][0]["content"]["parts"]
-    result = json.loads("".join(p["text"] for p in parts if "text" in p))
-    return validate(result)
+    base = "https://generativelanguage.googleapis.com/v1beta"
+    session = requests.Session()
+    # Resolve models exposed to this particular key, rather than assuming one
+    # hard-coded model exists. Some API keys cannot access gemini-2.5-flash.
+    listing = session.get(base + "/models", headers={"x-goog-api-key": api_key}, timeout=30)
+    if not listing.ok:
+        raise RuntimeError(f"Gemini model discovery failed (HTTP {listing.status_code}): {listing.text[:600]}")
+    available = []
+    payload = listing.json()
+    available.extend(payload.get("models", []))
+    next_page = payload.get("nextPageToken")
+    while next_page:
+        page = session.get(base + "/models", headers={"x-goog-api-key": api_key},
+                           params={"pageToken": next_page}, timeout=30)
+        page.raise_for_status()
+        payload = page.json()
+        available.extend(payload.get("models", []))
+        next_page = payload.get("nextPageToken")
+    supported = {m["name"] for m in available
+                 if "generateContent" in m.get("supportedGenerationMethods", [])}
+    preferred = ["models/gemini-2.5-flash", "models/gemini-2.0-flash",
+                 "models/gemini-2.5-pro", "models/gemini-flash-latest"]
+    candidates = [m for m in preferred if m in supported]
+    candidates.extend(sorted(m for m in supported if "flash" in m and m not in candidates))
+    if not candidates:
+        raise RuntimeError("No Gemini text-generation models available for this API key. "
+                           "Check the Gemini API project, key, and enabled models.")
+    errors = []
+    for model in candidates:
+        response = session.post(f"{base}/{model}:generateContent",
+            headers={"x-goog-api-key": api_key},
+            json={"contents": [{"parts": [{"text": prompt}]}],
+                  "generationConfig": {"responseMimeType": "application/json",
+                                       "temperature": 0.7}},
+            timeout=120)
+        if response.status_code in (404, 400, 429, 503):
+            errors.append(f"{model}: HTTP {response.status_code}: {response.text[:220]}")
+            continue
+        if not response.ok:
+            raise RuntimeError(f"Gemini request failed for {model} (HTTP "
+                               f"{response.status_code}): {response.text[:600]}")
+        try:
+            parts = response.json()["candidates"][0]["content"]["parts"]
+            result = json.loads("".join(p["text"] for p in parts if "text" in p))
+            plan = validate(result)
+        except (KeyError, IndexError, ValueError, TypeError) as exc:
+            errors.append(f"{model}: invalid storyboard response: {exc}")
+            continue
+        print(f"Storyboard generated using {model}")
+        return plan
+    raise RuntimeError("Gemini could not generate a valid storyboard. " + " | ".join(errors))
 
 def main():
     p = argparse.ArgumentParser()
